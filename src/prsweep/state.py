@@ -1,0 +1,83 @@
+"""Fingerprints and the state file used for change detection."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+STATE_VERSION = 1
+
+FIELD_LABELS = {
+    "title": "title",
+    "state": "state",
+    "review": "review",
+    "mergeable": "mergeable",
+    "merge_state": "merge state",
+    "labels": "labels",
+    "checks": "checks",
+    "comment": "latest comment",
+    "review_id": "latest review",
+    "draft": "draft",
+}
+
+
+def pr_key(repo: str, number: int) -> str:
+    return f"{repo.lower()}#{number}"
+
+
+def _latest(values, field: str = "id") -> str:
+    if not values:
+        return ""
+    last = values[-1]
+    return str(last.get(field) or last.get("createdAt") or "")
+
+
+def snapshot(pr: dict, checks: dict[str, int]) -> dict:
+    return {
+        "title": pr.get("title") or "",
+        "state": pr.get("state") or "",
+        "review": pr.get("reviewDecision") or "",
+        "mergeable": pr.get("mergeable") or "",
+        "merge_state": pr.get("mergeStateStatus") or "",
+        "labels": ",".join(
+            sorted(str(label.get("name") or "") for label in pr.get("labels") or [])
+        ),
+        "checks": f"{checks['pass']}p/{checks['fail']}f/{checks['pending']}q/{checks['skipping']}s",
+        "comment": _latest(pr.get("comments")),
+        "review_id": _latest(pr.get("reviews")),
+        "draft": bool(pr.get("isDraft")),
+    }
+
+
+def load(path: Path | str) -> dict:
+    path = Path(path)
+    if not path.exists():
+        return {"version": STATE_VERSION, "prs": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"version": STATE_VERSION, "prs": {}}
+    if not isinstance(data, dict) or not isinstance(data.get("prs"), dict):
+        return {"version": STATE_VERSION, "prs": {}}
+    return {"version": STATE_VERSION, "prs": data["prs"]}
+
+
+def save(path: Path | str, prs: dict[str, dict]) -> None:
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    payload = {"version": STATE_VERSION, "prs": prs}
+    path.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def diff(previous: dict, current: dict) -> list[str]:
+    changes = []
+    for field, label in FIELD_LABELS.items():
+        old = previous.get(field)
+        new = current.get(field)
+        if old == new:
+            continue
+        if field in {"comment", "review_id"}:
+            changes.append(f"{label} changed")
+        else:
+            changes.append(f"{label}: {old or '-'} -> {new or '-'}")
+    return changes

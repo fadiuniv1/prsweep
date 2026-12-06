@@ -1,0 +1,194 @@
+import json
+
+import pytest
+
+from prsweep import cli, gh
+
+
+def _repo(name):
+    return {"nameWithOwner": name, "isPrivate": False, "isFork": False}
+
+
+@pytest.fixture
+def fake_gh(monkeypatch, make_pr):
+    state = {
+        "repos": [_repo("fadiuniv1/demo")],
+        "prs": {"fadiuniv1/demo": [make_pr(number=7, title="Fix demo")]},
+        "authored": [],
+        "details": {},
+    }
+    monkeypatch.setattr(gh, "current_login", lambda: "fadiuniv1")
+    monkeypatch.setattr(gh, "owned_public_repos", lambda login: state["repos"])
+    monkeypatch.setattr(gh, "open_prs", lambda repo: state["prs"].get(repo, []))
+    monkeypatch.setattr(gh, "authored_open_prs", lambda login: state["authored"])
+    monkeypatch.setattr(
+        gh, "pr_details", lambda repo, number: state["details"][(repo, number)]
+    )
+    monkeypatch.setattr(gh, "repo_is_private", lambda repo: False)
+    return state
+
+
+def _config(tmp_path, extra=""):
+    path = tmp_path / "prsweep.toml"
+    path.write_text("[settings]\ninclude_authored = false\n" + extra, encoding="utf-8")
+    return path
+
+
+def test_second_run_reports_no_changes(tmp_path, fake_gh, capsys):
+    args = [
+        "--config",
+        str(_config(tmp_path)),
+        "--state",
+        str(tmp_path / "state.json"),
+    ]
+    assert cli.main(args) == 0
+    first = capsys.readouterr().out
+    assert "new since the last check" in first
+
+    assert cli.main(args) == 0
+    second = capsys.readouterr().out
+    assert "no changes in the last check" in second
+
+
+def test_attention_sets_exit_code(tmp_path, fake_gh, capsys, make_pr):
+    fake_gh["prs"]["fadiuniv1/demo"] = [
+        make_pr(number=8, checks=[{"status": "COMPLETED", "conclusion": "FAILURE"}])
+    ]
+    code = cli.main(
+        ["--config", str(_config(tmp_path)), "--state", str(tmp_path / "state.json")]
+    )
+    assert code == 1
+    assert "needs attention" in capsys.readouterr().out
+
+
+def test_paused_watcher_is_reported(tmp_path, fake_gh, capsys):
+    extra = '\n[[watch]]\nrepo = "fadiuniv1/demo"\npr = 7\npaused = true\nnote = "waiting on maintainer"\n'
+    code = cli.main(
+        [
+            "--config",
+            str(_config(tmp_path, extra)),
+            "--state",
+            str(tmp_path / "state.json"),
+        ]
+    )
+    assert code == 0
+    out = capsys.readouterr().out
+    assert "paused" in out
+    assert "waiting on maintainer" in out
+
+
+def test_json_output(tmp_path, fake_gh, capsys):
+    cli.main(
+        [
+            "--config",
+            str(_config(tmp_path)),
+            "--state",
+            str(tmp_path / "state.json"),
+            "--json",
+        ]
+    )
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["results"][0]["number"] == 7
+    assert payload["results"][0]["repo"] == "fadiuniv1/demo"
+
+
+def test_authored_pr_details_are_fetched(tmp_path, fake_gh, capsys, make_pr):
+    fake_gh["authored"] = [
+        {
+            "number": 5,
+            "title": "External",
+            "url": "https://example/5",
+            "repository": {"nameWithOwner": "other/repo"},
+        }
+    ]
+    fake_gh["details"][("other/repo", 5)] = make_pr(number=5, title="External")
+    path = tmp_path / "prsweep.toml"
+    path.write_text("[settings]\ninclude_owned = false\n", encoding="utf-8")
+    cli.main(["--config", str(path), "--state", str(tmp_path / "state.json")])
+    assert "other/repo#5" in capsys.readouterr().out
+
+
+def test_authored_private_repo_is_skipped(tmp_path, fake_gh, capsys, monkeypatch):
+    fake_gh["authored"] = [
+        {
+            "number": 5,
+            "title": "Private",
+            "url": "https://example/5",
+            "repository": {"nameWithOwner": "me/private"},
+        }
+    ]
+    monkeypatch.setattr(gh, "repo_is_private", lambda repo: repo == "me/private")
+    path = tmp_path / "prsweep.toml"
+    path.write_text("[settings]\ninclude_owned = false\n", encoding="utf-8")
+    cli.main(["--config", str(path), "--state", str(tmp_path / "state.json")])
+    assert "me/private#5" not in capsys.readouterr().out
+
+
+def test_partial_sweep_keeps_unrelated_state(tmp_path, fake_gh):
+    state_path = tmp_path / "state.json"
+    state_path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "prs": {"other/repo#3": {"title": "Elsewhere", "review": "APPROVED"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    cli.main(
+        [
+            "--config",
+            str(_config(tmp_path)),
+            "--state",
+            str(state_path),
+            "--repo",
+            "fadiuniv1/demo",
+        ]
+    )
+    saved = json.loads(state_path.read_text(encoding="utf-8"))
+    assert "other/repo#3" in saved["prs"]
+    assert "fadiuniv1/demo#7" in saved["prs"]
+
+
+def test_init_writes_template_and_refuses_overwrite(tmp_path, capsys):
+    target = tmp_path / "prsweep.toml"
+    assert cli.main(["--init", str(target)]) == 0
+    assert target.read_text(encoding="utf-8").startswith("# prsweep configuration")
+    assert cli.main(["--init", str(target)]) == 2
+    assert "already exists" in capsys.readouterr().err
+
+
+def test_append_log(tmp_path, fake_gh):
+    log = tmp_path / "log.md"
+    config = tmp_path / "prsweep.toml"
+    config.write_text(
+        "[settings]\ninclude_authored = false\nlog_path = \"" + log.as_posix() + "\"\n",
+        encoding="utf-8",
+    )
+    cli.main(
+        [
+            "--config",
+            str(config),
+            "--state",
+            str(tmp_path / "state.json"),
+            "--append-log",
+        ]
+    )
+    text = log.read_text(encoding="utf-8")
+    assert "### prsweep" in text
+    assert "fadiuniv1/demo#7" in text
+    assert "no changes in the last check" not in text  # first run has changes
+
+
+def test_no_save_leaves_state_untouched(tmp_path, fake_gh):
+    state_path = tmp_path / "state.json"
+    cli.main(
+        [
+            "--config",
+            str(_config(tmp_path)),
+            "--state",
+            str(state_path),
+            "--no-save",
+        ]
+    )
+    assert not state_path.exists()
