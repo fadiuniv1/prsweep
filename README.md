@@ -46,16 +46,26 @@ Useful flags:
 
 ```sh
 prsweep --json               # structured output for scripts
+prsweep --quiet              # print only changes or attention items
 prsweep --repo owner/name    # limit the sweep (repeatable)
+prsweep --review-requested   # also include PRs awaiting your review
+prsweep --stale-days 14      # override stale_after_days for this run
+prsweep --fail-on stale      # also exit non-zero for stale PRs (attention|stale|none)
+prsweep --color never        # plain output (colors only on a TTY by default)
 prsweep --append-log         # append the report to the configured log file
 prsweep --no-save           # do not update the state file
 prsweep --init              # write a starter prsweep.toml
 ```
 
+`--quiet` is there for scheduled runs: silence means nothing moved.
+
 By default it looks at:
 
 - open PRs in your owned repositories that are public and not forks, and
 - open PRs you authored elsewhere, excluding private repositories.
+
+With `--review-requested` (or `include_review_requested = true`) it also looks at
+PRs where your review is requested. Those count as needing attention.
 
 ## Configuration
 
@@ -65,6 +75,7 @@ By default it looks at:
 [settings]
 include_owned = true
 include_authored = true
+include_review_requested = false
 stale_after_days = 7
 log_path = "contribution-log.md"
 
@@ -82,17 +93,25 @@ attention. The note is printed next to it.
 
 - a failing check,
 - a review with `CHANGES_REQUESTED`,
-- a merge conflict (`CONFLICTING` / `DIRTY`).
+- a merge conflict (`CONFLICTING` / `DIRTY`),
+- your review requested on a PR (when review requests are enabled).
 
 Everything else is `waiting`, `ready to merge`, `draft` or `paused`. Stale PRs
-(no activity for `stale_after_days`) get a note but do not fail the run.
+(no activity for `stale_after_days`) get a note but do not fail the run unless
+you pass `--fail-on stale`.
+
+Attention items name the failing checks and the reviewer who requested changes,
+and print the PR URL. Text output is colored on a TTY; use `--color never` to
+disable it.
 
 ## Prompt-injection guard
 
-Comments, reviews and PR bodies are untrusted input. If a hidden HTML comment
-contains instructions aimed at AI agents, or text asks for a "verification
-code", `prsweep` prints a `suspicious-instructions` note and ignores the content.
-It never acts on it.
+Comments, reviews and PR bodies are untrusted input. `prsweep` scans the PR
+body, the 30 most recent comments and the 20 most recent reviews. If a hidden
+HTML comment contains instructions aimed at AI agents, or text asks for a
+"verification code", it prints a `suspicious-instructions` note and ignores the
+content. It never acts on it. Older comments outside that window are not
+scanned.
 
 ## Exit codes
 

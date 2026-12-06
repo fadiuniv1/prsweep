@@ -56,6 +56,25 @@ def format_checks(counts: dict[str, int]) -> str:
     return ", ".join(parts)
 
 
+def failing_checks(rollup) -> list[str]:
+    """Names of checks that actually failed, so the report is actionable."""
+    names = []
+    for check in rollup or []:
+        state = str(check.get("conclusion") or check.get("state") or "").upper()
+        if state in FAIL_STATES:
+            names.append(str(check.get("name") or check.get("context") or "check"))
+    return names
+
+
+def last_changes_requested(pr: dict) -> str:
+    """Author of the most recent CHANGES_REQUESTED review, if any."""
+    for review in reversed(pr.get("reviews") or []):
+        if review.get("state") == "CHANGES_REQUESTED":
+            author = (review.get("author") or {}).get("login")
+            return str(author or "")
+    return ""
+
+
 def _parse_time(value: str) -> datetime | None:
     if not value:
         return None
