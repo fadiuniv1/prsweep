@@ -12,6 +12,7 @@ TEMPLATE = """# prsweep configuration
 [settings]
 include_owned = true
 include_authored = true
+include_review_requested = false
 stale_after_days = 7
 log_path = "contribution-log.md"
 
@@ -40,6 +41,7 @@ class Watcher:
 class Config:
     include_owned: bool = True
     include_authored: bool = True
+    include_review_requested: bool = False
     stale_after_days: int = DEFAULT_STALE_DAYS
     log_path: str = "contribution-log.md"
     watchers: dict[tuple[str, int], Watcher] = field(default_factory=dict)
@@ -59,6 +61,7 @@ def load_config(path: Path | str | None = None) -> Config:
     settings = data.get("settings", {})
     config.include_owned = bool(settings.get("include_owned", True))
     config.include_authored = bool(settings.get("include_authored", True))
+    config.include_review_requested = bool(settings.get("include_review_requested", False))
     config.stale_after_days = int(settings.get("stale_after_days", DEFAULT_STALE_DAYS))
     config.log_path = str(settings.get("log_path", "contribution-log.md"))
     for item in data.get("watch", []):

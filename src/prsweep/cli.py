@@ -28,6 +28,23 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--json", action="store_true", help="Print JSON instead of text")
     parser.add_argument(
+        "--quiet",
+        action="store_true",
+        help="Print nothing unless something changed or needs attention",
+    )
+    parser.add_argument(
+        "--stale-days",
+        type=int,
+        default=None,
+        metavar="N",
+        help="Override stale_after_days from the config",
+    )
+    parser.add_argument(
+        "--review-requested",
+        action="store_true",
+        help="Also sweep PRs where your review is requested",
+    )
+    parser.add_argument(
         "--init",
         nargs="?",
         const="prsweep.toml",
@@ -49,8 +66,18 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _gather(login: str, config, repos_filter: set[str]) -> list[tuple[str, dict]]:
+def _gather(
+    login: str, config, repos_filter: set[str]
+) -> tuple[list[tuple[str, dict]], set[tuple[str, int]]]:
     found: dict[tuple[str, int], tuple[str, dict]] = {}
+    review_keys: set[tuple[str, int]] = set()
+    privacy: dict[str, bool] = {}
+
+    def is_private(repo: str) -> bool:
+        key = repo.lower()
+        if key not in privacy:
+            privacy[key] = gh.repo_is_private(repo)
+        return privacy[key]
 
     if config.include_owned:
         for repo in gh.owned_public_repos(login):
@@ -68,11 +95,24 @@ def _gather(login: str, config, repos_filter: set[str]) -> list[tuple[str, dict]
             key = (repo.lower(), item["number"])
             if key in found:
                 continue
-            if gh.repo_is_private(repo):
+            if is_private(repo):
                 continue
             found[key] = (repo, gh.pr_details(repo, item["number"]))
 
-    return list(found.values())
+    if config.include_review_requested:
+        for item in gh.review_requested_prs(login):
+            repo = item["repository"]["nameWithOwner"]
+            if repos_filter and repo.lower() not in repos_filter:
+                continue
+            key = (repo.lower(), item["number"])
+            review_keys.add(key)
+            if key in found:
+                continue
+            if is_private(repo):
+                continue
+            found[key] = (repo, gh.pr_details(repo, item["number"]))
+
+    return list(found.values()), review_keys
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -88,6 +128,9 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     now = datetime.now().astimezone()
+    if args.stale_days is not None and args.stale_days < 0:
+        print("prsweep: --stale-days cannot be negative", file=sys.stderr)
+        return 2
     try:
         login = gh.current_login()
     except gh.GhError as exc:
@@ -95,9 +138,12 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     config = load_config(Path(args.config) if args.config else None)
+    if args.review_requested:
+        config.include_review_requested = True
+    stale_days = args.stale_days if args.stale_days is not None else config.stale_after_days
     repos_filter = {repo.lower() for repo in args.repo}
     try:
-        targets = _gather(login, config, repos_filter)
+        targets, review_keys = _gather(login, config, repos_filter)
     except gh.GhError as exc:
         print(f"prsweep: {exc}", file=sys.stderr)
         return 2
@@ -109,20 +155,25 @@ def main(argv: list[str] | None = None) -> int:
     changes: list[str] = []
 
     for repo, pr in sorted(targets, key=lambda item: (item[0].lower(), item[1]["number"])):
-        watcher = config.watchers.get((repo.lower(), pr["number"]))
+        repo_key = (repo.lower(), pr["number"])
+        key = pr_key(repo, pr["number"])
+        watcher = config.watchers.get(repo_key)
         checks = check_counts(pr.get("statusCheckRollup"))
         status = classify(pr, watcher)
+        if repo_key in review_keys and status not in {PAUSED, DRAFT}:
+            status = NEEDS_ATTENTION
 
         notes = []
+        if repo_key in review_keys:
+            notes.append("review requested from you")
         if watcher and watcher.note:
             notes.append(f"note: {watcher.note}")
         notes.extend(f"suspicious-instructions: {finding}" for finding in scan_pr(pr))
         days = age_days(pr.get("updatedAt", ""), now)
-        if days is not None and days >= config.stale_after_days and status not in {PAUSED, DRAFT}:
+        if days is not None and days >= stale_days and status not in {PAUSED, DRAFT}:
             notes.append(f"stale: no activity for {days:.0f} days")
 
         snap = snapshot(pr, checks)
-        key = pr_key(repo, pr["number"])
         old = previous["prs"].get(key)
         pr_changes: list[str] = []
         if old is None:
@@ -145,7 +196,12 @@ def main(argv: list[str] | None = None) -> int:
 
     # Only prune state on a complete sweep. A --repo filter or a config that
     # disables a source must not make unrelated PRs look closed.
-    full_sweep = not repos_filter and config.include_owned and config.include_authored
+    full_sweep = (
+        not repos_filter
+        and config.include_owned
+        and config.include_authored
+        and not config.include_review_requested
+    )
     for key, old in previous["prs"].items():
         if key in current:
             continue
@@ -157,11 +213,15 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_save:
         save(state_path, current)
 
-    output = (
-        render_json(results, changes, now)
-        if args.json
-        else render_text(results, changes, now)
-    )
+    attention = any(result["status"] == NEEDS_ATTENTION for result in results)
+    if args.quiet and not changes and not attention:
+        output = ""
+    else:
+        output = (
+            render_json(results, changes, now)
+            if args.json
+            else render_text(results, changes, now)
+        )
     sys.stdout.write(output)
 
     if args.append_log:
@@ -171,4 +231,4 @@ def main(argv: list[str] | None = None) -> int:
             existing = existing.rstrip("\n") + "\n\n"
         log_path.write_text(existing + render_log(results, changes, now), encoding="utf-8")
 
-    return 1 if any(result["status"] == NEEDS_ATTENTION for result in results) else 0
+    return 1 if attention else 0

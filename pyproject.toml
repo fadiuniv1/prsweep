@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "prsweep"
-version = "0.1.0"
+version = "0.2.0"
 description = "Sweep your open GitHub pull requests and report only what changed."
 readme = "README.md"
 requires-python = ">=3.11"

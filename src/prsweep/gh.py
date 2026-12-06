@@ -120,3 +120,20 @@ def authored_open_prs(login: str) -> list[dict]:
             "number,title,url,repository",
         ]
     )
+
+
+def review_requested_prs(login: str) -> list[dict]:
+    return _json(
+        [
+            "search",
+            "prs",
+            "--review-requested",
+            login,
+            "--state",
+            "open",
+            "--limit",
+            "100",
+            "--json",
+            "number,title,url,repository",
+        ]
+    )

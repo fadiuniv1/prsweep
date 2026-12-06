@@ -15,12 +15,16 @@ def fake_gh(monkeypatch, make_pr):
         "repos": [_repo("fadiuniv1/demo")],
         "prs": {"fadiuniv1/demo": [make_pr(number=7, title="Fix demo")]},
         "authored": [],
+        "review_requested": [],
         "details": {},
     }
     monkeypatch.setattr(gh, "current_login", lambda: "fadiuniv1")
     monkeypatch.setattr(gh, "owned_public_repos", lambda login: state["repos"])
     monkeypatch.setattr(gh, "open_prs", lambda repo: state["prs"].get(repo, []))
     monkeypatch.setattr(gh, "authored_open_prs", lambda login: state["authored"])
+    monkeypatch.setattr(
+        gh, "review_requested_prs", lambda login: state["review_requested"]
+    )
     monkeypatch.setattr(
         gh, "pr_details", lambda repo, number: state["details"][(repo, number)]
     )
@@ -192,3 +196,83 @@ def test_no_save_leaves_state_untouched(tmp_path, fake_gh):
         ]
     )
     assert not state_path.exists()
+
+
+def test_quiet_prints_nothing_when_unchanged(tmp_path, fake_gh, capsys):
+    args = [
+        "--config",
+        str(_config(tmp_path)),
+        "--state",
+        str(tmp_path / "state.json"),
+        "--quiet",
+    ]
+    assert cli.main(args) == 0
+    assert "new since the last check" in capsys.readouterr().out
+
+    assert cli.main(args) == 0
+    assert capsys.readouterr().out == ""
+
+
+def test_quiet_still_prints_attention(tmp_path, fake_gh, capsys, make_pr):
+    fake_gh["prs"]["fadiuniv1/demo"] = [
+        make_pr(number=8, checks=[{"status": "COMPLETED", "conclusion": "FAILURE"}])
+    ]
+    code = cli.main(
+        [
+            "--config",
+            str(_config(tmp_path)),
+            "--state",
+            str(tmp_path / "state.json"),
+            "--quiet",
+        ]
+    )
+    assert code == 1
+    assert "needs attention" in capsys.readouterr().out
+
+
+def test_stale_days_override(tmp_path, fake_gh, capsys, make_pr):
+    from datetime import datetime, timedelta, timezone
+
+    updated = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat().replace(
+        "+00:00", "Z"
+    )
+    fake_gh["prs"]["fadiuniv1/demo"] = [make_pr(number=7, updated=updated)]
+    base = [
+        "--config",
+        str(_config(tmp_path)),
+        "--state",
+        str(tmp_path / "state.json"),
+        "--no-save",
+    ]
+    cli.main(base)
+    assert "stale" not in capsys.readouterr().out
+
+    cli.main(base + ["--stale-days", "1"])
+    assert "stale: no activity for 2 days" in capsys.readouterr().out
+
+
+def test_negative_stale_days_is_rejected(tmp_path, fake_gh, capsys):
+    assert cli.main(["--stale-days", "-1"]) == 2
+    assert "cannot be negative" in capsys.readouterr().err
+
+
+def test_review_requested_pr_is_attention(tmp_path, fake_gh, capsys, make_pr):
+    fake_gh["review_requested"] = [
+        {
+            "number": 9,
+            "title": "Review me",
+            "url": "https://example/9",
+            "repository": {"nameWithOwner": "other/repo"},
+        }
+    ]
+    fake_gh["details"][("other/repo", 9)] = make_pr(number=9, title="Review me")
+    path = tmp_path / "prsweep.toml"
+    path.write_text(
+        "[settings]\ninclude_owned = false\ninclude_authored = false\ninclude_review_requested = true\n",
+        encoding="utf-8",
+    )
+    code = cli.main(["--config", str(path), "--state", str(tmp_path / "state.json")])
+    assert code == 1
+    out = capsys.readouterr().out
+    assert "other/repo#9" in out
+    assert "review requested from you" in out
