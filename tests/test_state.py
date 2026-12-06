@@ -16,6 +16,8 @@ def test_save_and_load_round_trip(tmp_path):
     data = {"a/b#1": {"title": "T", "review": "APPROVED"}}
     save(path, data)
     assert load(path)["prs"] == data
+    # Atomic write leaves no temp files behind.
+    assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
 
 
 def test_diff_reports_field_changes():
