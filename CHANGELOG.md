@@ -10,6 +10,10 @@
   requests where your review is requested. Those are marked `review requested
   from you` and count as needing attention.
 - `--stale-days N` overrides `stale_after_days` for a single run.
+- `--fail-on attention|stale|none` controls what makes the exit code non-zero.
+- `--color auto|always|never` colorizes text output on a TTY.
+- Attention reports name the failing checks, the reviewer who requested
+  changes, and the PR URL.
 
 ### Changed
 

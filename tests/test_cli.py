@@ -276,3 +276,81 @@ def test_review_requested_pr_is_attention(tmp_path, fake_gh, capsys, make_pr):
     out = capsys.readouterr().out
     assert "other/repo#9" in out
     assert "review requested from you" in out
+
+
+def test_failing_check_name_and_url_are_shown(tmp_path, fake_gh, capsys, make_pr):
+    fake_gh["prs"]["fadiuniv1/demo"] = [
+        make_pr(
+            number=8,
+            checks=[
+                {
+                    "status": "COMPLETED",
+                    "conclusion": "FAILURE",
+                    "name": "test (windows-latest, 3.13)",
+                }
+            ],
+            url="https://github.com/fadiuniv1/demo/pull/8",
+        )
+    ]
+    code = cli.main(
+        ["--config", str(_config(tmp_path)), "--state", str(tmp_path / "state.json")]
+    )
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "failed checks: test (windows-latest, 3.13)" in out
+    assert "https://github.com/fadiuniv1/demo/pull/8" in out
+
+
+def test_changes_requested_author_is_shown(tmp_path, fake_gh, capsys, make_pr):
+    fake_gh["prs"]["fadiuniv1/demo"] = [
+        make_pr(
+            number=8,
+            review="CHANGES_REQUESTED",
+            reviews=[{"state": "CHANGES_REQUESTED", "author": {"login": "reviewer"}}],
+        )
+    ]
+    cli.main(["--config", str(_config(tmp_path)), "--state", str(tmp_path / "state.json")])
+    assert "changes requested by @reviewer" in capsys.readouterr().out
+
+
+def test_color_flag(tmp_path, fake_gh, capsys):
+    base = ["--config", str(_config(tmp_path)), "--state", str(tmp_path / "state.json")]
+    cli.main(base + ["--color", "always"])
+    assert "\x1b[" in capsys.readouterr().out
+
+    cli.main(base + ["--color", "never"])
+    assert "\x1b[" not in capsys.readouterr().out
+
+
+def test_fail_on_none_suppresses_exit_code(tmp_path, fake_gh, make_pr):
+    fake_gh["prs"]["fadiuniv1/demo"] = [
+        make_pr(number=8, checks=[{"status": "COMPLETED", "conclusion": "FAILURE"}])
+    ]
+    assert (
+        cli.main(
+            [
+                "--config",
+                str(_config(tmp_path)),
+                "--state",
+                str(tmp_path / "state.json"),
+                "--fail-on",
+                "none",
+            ]
+        )
+        == 0
+    )
+
+
+def test_fail_on_stale(tmp_path, fake_gh, make_pr):
+    fake_gh["prs"]["fadiuniv1/demo"] = [
+        make_pr(number=8, updated="2020-01-01T00:00:00Z")
+    ]
+    base = [
+        "--config",
+        str(_config(tmp_path)),
+        "--state",
+        str(tmp_path / "state.json"),
+        "--no-save",
+    ]
+    assert cli.main(base) == 0
+    assert cli.main(base + ["--fail-on", "stale"]) == 1

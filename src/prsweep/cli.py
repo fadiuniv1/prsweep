@@ -11,7 +11,16 @@ from . import __version__, gh
 from .config import TEMPLATE, load_config
 from .inject import scan_pr
 from .report import render_json, render_log, render_text
-from .rules import DRAFT, NEEDS_ATTENTION, PAUSED, age_days, check_counts, classify
+from .rules import (
+    DRAFT,
+    NEEDS_ATTENTION,
+    PAUSED,
+    age_days,
+    check_counts,
+    classify,
+    failing_checks,
+    last_changes_requested,
+)
 from .state import diff, load, pr_key, save, snapshot
 
 
@@ -38,6 +47,18 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         metavar="N",
         help="Override stale_after_days from the config",
+    )
+    parser.add_argument(
+        "--fail-on",
+        choices=("attention", "stale", "none"),
+        default="attention",
+        help="What makes the exit code non-zero (default: attention)",
+    )
+    parser.add_argument(
+        "--color",
+        choices=("auto", "always", "never"),
+        default="auto",
+        help="Colorize text output (default: auto)",
     )
     parser.add_argument(
         "--review-requested",
@@ -168,9 +189,19 @@ def main(argv: list[str] | None = None) -> int:
             notes.append("review requested from you")
         if watcher and watcher.note:
             notes.append(f"note: {watcher.note}")
+        failed = failing_checks(pr.get("statusCheckRollup"))
+        if failed:
+            shown = ", ".join(failed[:5])
+            if len(failed) > 5:
+                shown += f" (+{len(failed) - 5} more)"
+            notes.append(f"failed checks: {shown}")
+        requester = last_changes_requested(pr)
+        if requester:
+            notes.append(f"changes requested by @{requester}")
         notes.extend(f"suspicious-instructions: {finding}" for finding in scan_pr(pr))
         days = age_days(pr.get("updatedAt", ""), now)
-        if days is not None and days >= stale_days and status not in {PAUSED, DRAFT}:
+        stale = days is not None and days >= stale_days and status not in {PAUSED, DRAFT}
+        if stale:
             notes.append(f"stale: no activity for {days:.0f} days")
 
         snap = snapshot(pr, checks)
@@ -191,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
                 "checks": checks,
                 "notes": notes,
                 "changes": pr_changes,
+                "stale": stale,
             }
         )
 
@@ -214,13 +246,18 @@ def main(argv: list[str] | None = None) -> int:
         save(state_path, current)
 
     attention = any(result["status"] == NEEDS_ATTENTION for result in results)
-    if args.quiet and not changes and not attention:
+    stale_any = any(result["stale"] for result in results)
+    interesting = attention or (args.fail_on == "stale" and stale_any)
+    if args.quiet and not changes and not interesting:
         output = ""
     else:
+        color = args.color == "always" or (
+            args.color == "auto" and sys.stdout.isatty()
+        )
         output = (
             render_json(results, changes, now)
             if args.json
-            else render_text(results, changes, now)
+            else render_text(results, changes, now, color=color)
         )
     sys.stdout.write(output)
 
@@ -231,4 +268,8 @@ def main(argv: list[str] | None = None) -> int:
             existing = existing.rstrip("\n") + "\n\n"
         log_path.write_text(existing + render_log(results, changes, now), encoding="utf-8")
 
+    if args.fail_on == "none":
+        return 0
+    if args.fail_on == "stale":
+        return 1 if (attention or stale_any) else 0
     return 1 if attention else 0

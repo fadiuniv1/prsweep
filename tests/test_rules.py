@@ -12,7 +12,9 @@ from prsweep.rules import (
     age_days,
     check_counts,
     classify,
+    failing_checks,
     format_checks,
+    last_changes_requested,
 )
 
 
@@ -79,3 +81,24 @@ def test_age_days():
     assert age_days("2026-12-05T00:00:00Z", now) == pytest.approx(1.0)
     assert age_days("", now) is None
     assert age_days("not a date", now) is None
+
+
+def test_failing_checks_lists_names():
+    rollup = [
+        {"status": "COMPLETED", "conclusion": "FAILURE", "name": "test (windows)"},
+        {"status": "COMPLETED", "conclusion": "SUCCESS", "name": "lint"},
+        {"state": "ERROR", "context": "ci/status"},
+    ]
+    assert failing_checks(rollup) == ["test (windows)", "ci/status"]
+
+
+def test_last_changes_requested():
+    pr = {
+        "reviews": [
+            {"state": "APPROVED", "author": {"login": "a"}},
+            {"state": "CHANGES_REQUESTED", "author": {"login": "b"}},
+            {"state": "COMMENTED", "author": {"login": "c"}},
+        ]
+    }
+    assert last_changes_requested(pr) == "b"
+    assert last_changes_requested({"reviews": []}) == ""

@@ -50,6 +50,8 @@ prsweep --quiet              # print only changes or attention items
 prsweep --repo owner/name    # limit the sweep (repeatable)
 prsweep --review-requested   # also include PRs awaiting your review
 prsweep --stale-days 14      # override stale_after_days for this run
+prsweep --fail-on stale      # also exit non-zero for stale PRs (attention|stale|none)
+prsweep --color never        # plain output (colors only on a TTY by default)
 prsweep --append-log         # append the report to the configured log file
 prsweep --no-save           # do not update the state file
 prsweep --init              # write a starter prsweep.toml
@@ -95,7 +97,12 @@ attention. The note is printed next to it.
 - your review requested on a PR (when review requests are enabled).
 
 Everything else is `waiting`, `ready to merge`, `draft` or `paused`. Stale PRs
-(no activity for `stale_after_days`) get a note but do not fail the run.
+(no activity for `stale_after_days`) get a note but do not fail the run unless
+you pass `--fail-on stale`.
+
+Attention items name the failing checks and the reviewer who requested changes,
+and print the PR URL. Text output is colored on a TTY; use `--color never` to
+disable it.
 
 ## Prompt-injection guard
 

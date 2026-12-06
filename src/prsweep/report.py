@@ -15,6 +15,22 @@ STATUS_LABELS = {
     "paused": "paused",
 }
 
+ANSI = {
+    "needs-attention": "\x1b[31m",
+    "waiting": "\x1b[33m",
+    "mergeable": "\x1b[32m",
+    "draft": "\x1b[2m",
+    "paused": "\x1b[36m",
+}
+RESET = "\x1b[0m"
+
+
+def _paint(text: str, status: str, color: bool) -> str:
+    if not color:
+        return text
+    code = ANSI.get(status)
+    return f"{code}{text}{RESET}" if code else text
+
 
 def _pr_lines(result: dict) -> list[str]:
     pr = result["pr"]
@@ -30,10 +46,14 @@ def _pr_lines(result: dict) -> list[str]:
     lines.append("    " + " | ".join(details))
     for note in result["notes"]:
         lines.append(f"    {note}")
+    if result["status"] == "needs-attention" and pr.get("url"):
+        lines.append(f"    {pr['url']}")
     return lines
 
 
-def render_text(results: list[dict], changes: list[str], now: datetime) -> str:
+def render_text(
+    results: list[dict], changes: list[str], now: datetime, color: bool = False
+) -> str:
     lines = [f"prsweep - {now:%Y-%m-%d %H:%M}", ""]
     if not results:
         lines.append("No open pull requests found.")
@@ -45,7 +65,7 @@ def render_text(results: list[dict], changes: list[str], now: datetime) -> str:
             group = by_status.get(status)
             if not group:
                 continue
-            lines.append(f"{STATUS_LABELS[status]} ({len(group)})")
+            lines.append(_paint(f"{STATUS_LABELS[status]} ({len(group)})", status, color))
             for result in group:
                 lines.extend(_pr_lines(result))
             lines.append("")
