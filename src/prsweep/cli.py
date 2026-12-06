@@ -223,7 +223,7 @@ def main(argv: list[str] | None = None) -> int:
     attention = any(result["status"] == NEEDS_ATTENTION for result in results)
     stale_any = any(result["stale"] for result in results)
     interesting = attention or (args.fail_on == "stale" and stale_any)
-    if args.quiet and not changes and not interesting:
+    if args.quiet and not args.json and not changes and not interesting:
         output = ""
     else:
         color = args.color == "always" or (

@@ -57,7 +57,9 @@ prsweep --no-save           # do not update the state file
 prsweep --init              # write a starter prsweep.toml
 ```
 
-`--quiet` is there for scheduled runs: silence means nothing moved.
+`--quiet` is there for scheduled runs: silence means nothing moved. With
+`--json`, quiet runs still print a valid JSON document (with empty
+`changes`) so scripts can always parse the output.
 
 By default it looks at:
 
