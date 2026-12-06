@@ -52,9 +52,17 @@ def _pr_lines(result: dict) -> list[str]:
 
 
 def render_text(
-    results: list[dict], changes: list[str], now: datetime, color: bool = False
+    results: list[dict],
+    changes: list[str],
+    now: datetime,
+    color: bool = False,
+    warnings: list[str] | None = None,
 ) -> str:
     lines = [f"prsweep - {now:%Y-%m-%d %H:%M}", ""]
+    for warning in warnings or []:
+        lines.append(f"warning: {warning}")
+    if warnings:
+        lines.append("")
     if not results:
         lines.append("No open pull requests found.")
     else:
@@ -78,10 +86,16 @@ def render_text(
     return "\n".join(lines).rstrip() + "\n"
 
 
-def render_json(results: list[dict], changes: list[str], now: datetime) -> str:
+def render_json(
+    results: list[dict],
+    changes: list[str],
+    now: datetime,
+    warnings: list[str] | None = None,
+) -> str:
     payload = {
         "generated_at": now.isoformat(timespec="seconds"),
         "unchanged": not changes,
+        "warnings": warnings or [],
         "changes": changes,
         "results": [
             {
@@ -102,8 +116,15 @@ def render_json(results: list[dict], changes: list[str], now: datetime) -> str:
     return json.dumps(payload, indent=2) + "\n"
 
 
-def render_log(results: list[dict], changes: list[str], now: datetime) -> str:
+def render_log(
+    results: list[dict],
+    changes: list[str],
+    now: datetime,
+    warnings: list[str] | None = None,
+) -> str:
     lines = [f"## {now:%Y-%m-%d}", "", "### prsweep", ""]
+    for warning in warnings or []:
+        lines.append(f"- warning: {warning}")
     if results:
         for result in results:
             pr = result["pr"]

@@ -5,30 +5,48 @@ import pytest
 from prsweep import cli, gh
 
 
-def _repo(name):
-    return {"nameWithOwner": name, "isPrivate": False, "isFork": False}
-
-
 @pytest.fixture
 def fake_gh(monkeypatch, make_pr):
     state = {
-        "repos": [_repo("fadiuniv1/demo")],
         "prs": {"fadiuniv1/demo": [make_pr(number=7, title="Fix demo")]},
         "authored": [],
         "review_requested": [],
         "details": {},
+        "private_repos": set(),
+        "warnings": [],
     }
+
+    def bulk(login, include_review_requested=False):
+        owned = [
+            {"repo": repo, "pr": pr, "private": False}
+            for repo, prs in state["prs"].items()
+            for pr in prs
+        ]
+
+        def group(items):
+            return [
+                {
+                    "repo": item["repository"]["nameWithOwner"],
+                    "pr": state["details"][
+                        (item["repository"]["nameWithOwner"], item["number"])
+                    ],
+                    "private": item["repository"]["nameWithOwner"].lower()
+                    in state["private_repos"],
+                }
+                for item in items
+            ]
+
+        return {
+            "owned": owned,
+            "authored": group(state["authored"]),
+            "review_requested": group(state["review_requested"])
+            if include_review_requested
+            else [],
+            "warnings": state["warnings"],
+        }
+
     monkeypatch.setattr(gh, "current_login", lambda: "fadiuniv1")
-    monkeypatch.setattr(gh, "owned_public_repos", lambda login: state["repos"])
-    monkeypatch.setattr(gh, "open_prs", lambda repo: state["prs"].get(repo, []))
-    monkeypatch.setattr(gh, "authored_open_prs", lambda login: state["authored"])
-    monkeypatch.setattr(
-        gh, "review_requested_prs", lambda login: state["review_requested"]
-    )
-    monkeypatch.setattr(
-        gh, "pr_details", lambda repo, number: state["details"][(repo, number)]
-    )
-    monkeypatch.setattr(gh, "repo_is_private", lambda repo: False)
+    monkeypatch.setattr(gh, "bulk_open_prs", bulk)
     return state
 
 
@@ -112,7 +130,7 @@ def test_authored_pr_details_are_fetched(tmp_path, fake_gh, capsys, make_pr):
     assert "other/repo#5" in capsys.readouterr().out
 
 
-def test_authored_private_repo_is_skipped(tmp_path, fake_gh, capsys, monkeypatch):
+def test_authored_private_repo_is_skipped(tmp_path, fake_gh, capsys, make_pr):
     fake_gh["authored"] = [
         {
             "number": 5,
@@ -121,7 +139,8 @@ def test_authored_private_repo_is_skipped(tmp_path, fake_gh, capsys, monkeypatch
             "repository": {"nameWithOwner": "me/private"},
         }
     ]
-    monkeypatch.setattr(gh, "repo_is_private", lambda repo: repo == "me/private")
+    fake_gh["details"][("me/private", 5)] = make_pr(number=5, title="Private")
+    fake_gh["private_repos"].add("me/private")
     path = tmp_path / "prsweep.toml"
     path.write_text("[settings]\ninclude_owned = false\n", encoding="utf-8")
     cli.main(["--config", str(path), "--state", str(tmp_path / "state.json")])
@@ -354,3 +373,11 @@ def test_fail_on_stale(tmp_path, fake_gh, make_pr):
     ]
     assert cli.main(base) == 0
     assert cli.main(base + ["--fail-on", "stale"]) == 1
+
+
+def test_warnings_are_printed(tmp_path, fake_gh, capsys):
+    fake_gh["warnings"] = [
+        "authored search: more than 100 results; only the first 100 were checked"
+    ]
+    cli.main(["--config", str(_config(tmp_path)), "--state", str(tmp_path / "state.json")])
+    assert "warning: authored search" in capsys.readouterr().out

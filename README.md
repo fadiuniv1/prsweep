@@ -106,10 +106,12 @@ disable it.
 
 ## Prompt-injection guard
 
-Comments, reviews and PR bodies are untrusted input. If a hidden HTML comment
-contains instructions aimed at AI agents, or text asks for a "verification
-code", `prsweep` prints a `suspicious-instructions` note and ignores the content.
-It never acts on it.
+Comments, reviews and PR bodies are untrusted input. `prsweep` scans the PR
+body, the 30 most recent comments and the 20 most recent reviews. If a hidden
+HTML comment contains instructions aimed at AI agents, or text asks for a
+"verification code", it prints a `suspicious-instructions` note and ignores the
+content. It never acts on it. Older comments outside that window are not
+scanned.
 
 ## Exit codes
 

@@ -17,7 +17,10 @@
 
 ### Changed
 
-- Repository privacy lookups are cached per run, so a repo is queried once.
+- The sweep now uses one GraphQL request instead of one `gh` call per
+  repository, so runtime does not grow with the number of repos.
+- Truncated result sets (more than 100 repos, 20 PRs per repo, or 100 search
+  results) print a warning instead of silently dropping data.
 
 ## 0.1.0 - 2026-12-06
 
