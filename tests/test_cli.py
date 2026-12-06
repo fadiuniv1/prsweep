@@ -232,6 +232,25 @@ def test_quiet_prints_nothing_when_unchanged(tmp_path, fake_gh, capsys):
     assert capsys.readouterr().out == ""
 
 
+def test_quiet_json_still_prints_valid_json_when_unchanged(tmp_path, fake_gh, capsys):
+    import json
+
+    args = [
+        "--config",
+        str(_config(tmp_path)),
+        "--state",
+        str(tmp_path / "state.json"),
+        "--quiet",
+        "--json",
+    ]
+    assert cli.main(args) == 0
+    capsys.readouterr()
+
+    assert cli.main(args) == 0
+    payload = json.loads(capsys.readouterr().out)
+    assert payload["changes"] == []
+
+
 def test_quiet_still_prints_attention(tmp_path, fake_gh, capsys, make_pr):
     fake_gh["prs"]["fadiuniv1/demo"] = [
         make_pr(number=8, checks=[{"status": "COMPLETED", "conclusion": "FAILURE"}])
