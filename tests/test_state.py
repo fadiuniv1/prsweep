@@ -5,10 +5,13 @@ def test_missing_state_is_empty(tmp_path):
     assert load(tmp_path / "missing.json")["prs"] == {}
 
 
-def test_corrupt_state_is_ignored(tmp_path):
+def test_corrupt_state_is_ignored(tmp_path, capsys):
     path = tmp_path / "state.json"
     path.write_text("not json", encoding="utf-8")
     assert load(path)["prs"] == {}
+    err = capsys.readouterr().err
+    assert "warning" in err
+    assert "state.json" in err
 
 
 def test_save_and_load_round_trip(tmp_path):
