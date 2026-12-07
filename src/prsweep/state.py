@@ -66,13 +66,13 @@ def load(path: Path | str) -> dict:
     return {"version": STATE_VERSION, "prs": data["prs"]}
 
 
-def save(path: Path | str, prs: dict[str, dict]) -> None:
+def atomic_write_text(path: Path | str, text: str) -> None:
+    """Write via a same-directory temp file + os.replace (crash-safe)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    payload = {"version": STATE_VERSION, "prs": prs}
     tmp = path.with_name(f".{path.name}.tmp-{os.getpid()}")
     try:
-        tmp.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        tmp.write_text(text, encoding="utf-8")
         os.replace(tmp, path)
     except BaseException:
         try:
@@ -80,6 +80,11 @@ def save(path: Path | str, prs: dict[str, dict]) -> None:
         except OSError:
             pass
         raise
+
+
+def save(path: Path | str, prs: dict[str, dict]) -> None:
+    payload = {"version": STATE_VERSION, "prs": prs}
+    atomic_write_text(path, json.dumps(payload, indent=2, sort_keys=True) + "\n")
 
 
 def diff(previous: dict, current: dict) -> list[str]:
