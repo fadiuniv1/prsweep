@@ -1,4 +1,4 @@
-from prsweep.state import diff, load, pr_key, save, snapshot
+from prsweep.state import atomic_write_text, diff, load, pr_key, save, snapshot
 
 
 def test_missing_state_is_empty(tmp_path):
@@ -21,6 +21,14 @@ def test_save_and_load_round_trip(tmp_path):
     assert load(path)["prs"] == data
     # Atomic write leaves no temp files behind.
     assert [p.name for p in tmp_path.iterdir()] == ["state.json"]
+
+
+def test_atomic_write_text_round_trip(tmp_path):
+    path = tmp_path / "log.md"
+    atomic_write_text(path, "one\n")
+    atomic_write_text(path, "one\ntwo\n")
+    assert path.read_text(encoding="utf-8") == "one\ntwo\n"
+    assert [p.name for p in tmp_path.iterdir()] == ["log.md"]
 
 
 def test_diff_reports_field_changes():

@@ -21,7 +21,7 @@ from .rules import (
     failing_checks,
     last_changes_requested,
 )
-from .state import diff, load, pr_key, save, snapshot
+from .state import atomic_write_text, diff, load, pr_key, save, snapshot
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -245,7 +245,7 @@ def main(argv: list[str] | None = None) -> int:
         existing = log_path.read_text(encoding="utf-8") if log_path.exists() else ""
         if existing and not existing.endswith("\n\n"):
             existing = existing.rstrip("\n") + "\n\n"
-        log_path.write_text(existing + render_log(results, changes, now, warnings), encoding="utf-8")
+        atomic_write_text(log_path, existing + render_log(results, changes, now, warnings))
 
     if args.fail_on == "none":
         return 0
