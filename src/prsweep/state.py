@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 
 STATE_VERSION = 1
@@ -56,9 +57,11 @@ def load(path: Path | str) -> dict:
         return {"version": STATE_VERSION, "prs": {}}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"prsweep: warning: ignoring unreadable state file {path}: {exc}", file=sys.stderr)
         return {"version": STATE_VERSION, "prs": {}}
     if not isinstance(data, dict) or not isinstance(data.get("prs"), dict):
+        print(f"prsweep: warning: ignoring state file {path}: unexpected shape", file=sys.stderr)
         return {"version": STATE_VERSION, "prs": {}}
     return {"version": STATE_VERSION, "prs": data["prs"]}
 
