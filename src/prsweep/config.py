@@ -8,6 +8,10 @@ from pathlib import Path
 
 DEFAULT_STALE_DAYS = 7
 
+
+class ConfigError(RuntimeError):
+    """The config file exists but cannot be understood."""
+
 TEMPLATE = """# prsweep configuration
 [settings]
 include_owned = true
@@ -57,20 +61,30 @@ def load_config(path: Path | str | None = None) -> Config:
         return config
 
     path = Path(path)
-    data = tomllib.loads(path.read_text(encoding="utf-8"))
-    settings = data.get("settings", {})
-    config.include_owned = bool(settings.get("include_owned", True))
-    config.include_authored = bool(settings.get("include_authored", True))
-    config.include_review_requested = bool(settings.get("include_review_requested", False))
-    config.stale_after_days = int(settings.get("stale_after_days", DEFAULT_STALE_DAYS))
-    config.log_path = str(settings.get("log_path", "contribution-log.md"))
-    for item in data.get("watch", []):
-        watcher = Watcher(
-            repo=str(item["repo"]),
-            pr=int(item["pr"]),
-            paused=bool(item.get("paused", False)),
-            note=str(item.get("note", "")),
-        )
-        config.watchers[watcher.key] = watcher
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        settings = data.get("settings", {})
+        if not isinstance(settings, dict):
+            raise TypeError("[settings] must be a table")
+        config.include_owned = bool(settings.get("include_owned", True))
+        config.include_authored = bool(settings.get("include_authored", True))
+        config.include_review_requested = bool(settings.get("include_review_requested", False))
+        config.stale_after_days = int(settings.get("stale_after_days", DEFAULT_STALE_DAYS))
+        config.log_path = str(settings.get("log_path", "contribution-log.md"))
+        watch = data.get("watch", [])
+        if not isinstance(watch, list):
+            raise TypeError("[[watch]] entries must be a list of tables")
+        for item in watch:
+            if not isinstance(item, dict) or "repo" not in item or "pr" not in item:
+                raise TypeError("each [[watch]] entry needs repo and pr")
+            watcher = Watcher(
+                repo=str(item["repo"]),
+                pr=int(item["pr"]),
+                paused=bool(item.get("paused", False)),
+                note=str(item.get("note", "")),
+            )
+            config.watchers[watcher.key] = watcher
+    except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError, ValueError) as exc:
+        raise ConfigError(f"invalid config {path}: {exc}") from exc
     config.path = path
     return config

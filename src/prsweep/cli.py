@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import __version__, gh
-from .config import TEMPLATE, load_config
+from .config import TEMPLATE, ConfigError, load_config
 from .inject import scan_pr
 from .report import render_json, render_log, render_text
 from .rules import (
@@ -133,7 +133,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"prsweep: {exc}", file=sys.stderr)
         return 2
 
-    config = load_config(Path(args.config) if args.config else None)
+    try:
+        config = load_config(Path(args.config) if args.config else None)
+    except ConfigError as exc:
+        print(f"prsweep: {exc}", file=sys.stderr)
+        return 2
     if args.review_requested:
         config.include_review_requested = True
     stale_days = args.stale_days if args.stale_days is not None else config.stale_after_days
