@@ -42,6 +42,7 @@ note = "ai-suspicion"
     [
         "this is = [not toml",
         "[settings]\nstale_after_days = 'soon'\n",
+        "[settings]\nstale_after_days = -1\n",
         "[[watch]]\npr = 2208\n",
         "settings = 5\n",
     ],

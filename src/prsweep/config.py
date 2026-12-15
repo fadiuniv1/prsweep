@@ -70,6 +70,8 @@ def load_config(path: Path | str | None = None) -> Config:
         config.include_authored = bool(settings.get("include_authored", True))
         config.include_review_requested = bool(settings.get("include_review_requested", False))
         config.stale_after_days = int(settings.get("stale_after_days", DEFAULT_STALE_DAYS))
+        if config.stale_after_days < 0:
+            raise ValueError("stale_after_days cannot be negative")
         config.log_path = str(settings.get("log_path", "contribution-log.md"))
         watch = data.get("watch", [])
         if not isinstance(watch, list):
