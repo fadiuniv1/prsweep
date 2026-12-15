@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A negative `stale_after_days` in `prsweep.toml` is rejected instead of
+  marking every pull request stale.
+
 ## 0.2.0 - 2026-12-06
 
 ### Added
